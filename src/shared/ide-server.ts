@@ -121,6 +121,7 @@ export class IdeWebSocketServer {
     value: unknown,
     filePath: string,
     workspaceFolder?: string,
+    { allowOutsideWorkspace = false }: { allowOutsideWorkspace?: boolean } = {},
   ): boolean {
     const sessions = typeof terminal === "string" ? this.terminalSessions : this.terminalProcessIds;
     const clients = this.openSockets;
@@ -129,7 +130,8 @@ export class IdeWebSocketServer {
     const workspaceMatches =
       !!socket && !!workspaceFolder && this.workspaceFolders.get(socket) === normalizePath(workspaceFolder);
     const fileInsideWorkspace = !!workspaceFolder && isPathInsideOrEqual(workspaceFolder, filePath);
-    if (socket && workspaceMatches && fileInsideWorkspace) {
+    const canSend = workspaceFolder ? workspaceMatches && fileInsideWorkspace : allowOutsideWorkspace;
+    if (socket && canSend) {
       const sent = this.sendValue(socket, value, "terminal send");
       if (sent) return true;
     }
@@ -137,7 +139,7 @@ export class IdeWebSocketServer {
       ? matches.length
         ? "ambiguous_target"
         : "no_target"
-      : !workspaceMatches || !fileInsideWorkspace
+      : !canSend
         ? "workspace_mismatch"
         : "send_failed";
     this.onTerminalSendFailure?.(

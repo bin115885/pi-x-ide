@@ -192,10 +192,7 @@ async function attachSnapshots(snapshots: EditorSelectionSnapshot[]): Promise<vo
     vscode.window.showWarningMessage("Pi x IDE: select a connected Pi terminal first.");
     return;
   }
-  if (
-    !snapshots.length ||
-    snapshots.some((snapshot) => !snapshot.workspaceFolder || snapshot.workspaceFolder !== snapshots[0].workspaceFolder)
-  ) {
+  if (!snapshots.length || snapshots.some((snapshot) => snapshot.workspaceFolder !== snapshots[0].workspaceFolder)) {
     vscode.window.showWarningMessage("Pi x IDE: select files from one VS Code workspace at a time.");
     return;
   }
@@ -211,6 +208,7 @@ async function attachSnapshots(snapshots: EditorSelectionSnapshot[]): Promise<vo
         },
         snapshot.filePath,
         snapshot.workspaceFolder,
+        { allowOutsideWorkspace: true },
       )
     ) {
       vscode.window.showWarningMessage(

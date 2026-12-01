@@ -52,6 +52,9 @@ Run:
 This shows the current connection, workspace, and most recent selection. If it
 reports no connection, run `/ide list` to see the candidate lock files Pi found.
 
+To send a local file outside the open workspace, select a connected Pi terminal first,
+then use **Pi x IDE: Send to Pi** from the file tab. This inserts a path reference
+and does not change automatic workspace matching.
 
 If VS Code warns that the selected Pi terminal is disconnected or belongs to another workspace,
 open **Output → Pi x IDE** and inspect the latest `Terminal send failed` entry.

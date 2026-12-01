@@ -48,7 +48,9 @@ void test("routes attaches only to the selected terminal session", async () => {
 
     assert.equal(server.sendToTerminalSession("missing", { method: "at_mentioned" }, "/repo/1/a.ts", "/repo/1"), false);
     assert.equal(
-      server.sendToTerminalSession("session-1", { method: "at_mentioned" }, "/repo/0/a.ts", "/repo/0"),
+      server.sendToTerminalSession("session-1", { method: "at_mentioned" }, "/repo/0/a.ts", "/repo/0", {
+        allowOutsideWorkspace: true,
+      }),
       false,
     );
     assert.equal(
@@ -67,6 +69,25 @@ void test("routes attaches only to the selected terminal session", async () => {
     assert.equal(received[0].length, 0);
     assert.equal(JSON.parse(received[1][0]).method, "at_mentioned");
 
+    const externalPath = "/tmp/screenshot.png";
+    const externalMention = { method: "at_mentioned", params: { rangeText: `@${externalPath}` } };
+    assert.equal(server.sendToTerminalSession("session-1", externalMention, externalPath), false);
+    assert.equal(
+      server.sendToTerminalSession("missing", externalMention, externalPath, undefined, {
+        allowOutsideWorkspace: true,
+      }),
+      false,
+    );
+    assert.equal(
+      server.sendToTerminalSession("session-1", externalMention, externalPath, undefined, {
+        allowOutsideWorkspace: true,
+      }),
+      true,
+    );
+    await waitFor(() => received[1].length === 2);
+    assert.equal(received[0].length, 0);
+    assert.deepEqual(JSON.parse(received[1][1]), externalMention);
+
     const duplicate = await connectClient(port);
     try {
       const duplicateMessages = collectMessages(duplicate);
@@ -83,11 +104,17 @@ void test("routes attaches only to the selected terminal session", async () => {
         server.sendToTerminalSession("session-1", { method: "at_mentioned" }, "/repo/1/a.ts", "/repo/1"),
         false,
       );
-      assert.equal(received[1].length, 1);
+      assert.equal(
+        server.sendToTerminalSession("session-1", externalMention, externalPath, undefined, {
+          allowOutsideWorkspace: true,
+        }),
+        false,
+      );
+      assert.equal(received[1].length, 2);
       assert.match(failures[0], /reason=no_target .*clients=2 matches=0/);
       assert.match(failures[1], /reason=workspace_mismatch .*workspaceMatches=false/);
       assert.match(failures[2], /reason=workspace_mismatch .*fileInsideWorkspace=false/);
-      assert.match(failures[4], /reason=ambiguous_target .*clients=3 matches=2/);
+      assert.match(failures.at(-1) ?? "", /reason=ambiguous_target .*clients=3 matches=2/);
       assert.ok(failures.every((details) => !details.includes("token") && !details.includes("a.ts")));
     } finally {
       duplicate.close();

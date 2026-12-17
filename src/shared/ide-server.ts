@@ -27,6 +27,7 @@ export class IdeWebSocketServer {
     private readonly serverInfo: { name: string; version?: string; ide?: IdeSource },
     private readonly getInitialSelection?: () => EditorSelectionSnapshot | undefined,
     private readonly onTerminalSendFailure?: (details: string) => void,
+    private readonly onTerminalTrace?: (details: string) => void,
   ) {}
 
   get port(): number {
@@ -52,24 +53,23 @@ export class IdeWebSocketServer {
 
     this.wss.on("connection", (socket) => {
       this.sockets.add(socket);
-      socket.on("close", () => {
-        this.sockets.delete(socket);
+      const remove = () => {
+        if (!this.sockets.delete(socket)) return;
+        this.onTerminalTrace?.(
+          `disconnected parentPid=${this.terminalProcessIds.get(socket)} clients=${this.sockets.size}`,
+        );
         this.terminalSessions.delete(socket);
         this.terminalProcessIds.delete(socket);
         this.workspaceFolders.delete(socket);
-      });
-      socket.on("error", () => {
-        this.sockets.delete(socket);
-        this.terminalSessions.delete(socket);
-        this.terminalProcessIds.delete(socket);
-        this.workspaceFolders.delete(socket);
-      });
+      };
+      socket.on("close", remove);
+      socket.on("error", remove);
       socket.on("message", (raw) => {
         try {
           this.handleMessage(socket, decodeRawData(raw));
         } catch (error) {
           logExtensionError("IDE WebSocket server message", error);
-          this.sockets.delete(socket);
+          remove();
           socket.close();
         }
       });
@@ -121,12 +121,20 @@ export class IdeWebSocketServer {
     value: unknown,
     filePath: string,
     workspaceFolder?: string,
-    { allowOutsideWorkspace = false }: { allowOutsideWorkspace?: boolean } = {},
+    { allowOutsideWorkspace = false, shellPid }: { allowOutsideWorkspace?: boolean; shellPid?: number } = {},
   ): boolean {
     const sessions = typeof terminal === "string" ? this.terminalSessions : this.terminalProcessIds;
     const clients = this.openSockets;
     const matches = clients.filter((client) => sessions.get(client) === terminal);
-    const socket = matches.length === 1 ? matches[0] : undefined;
+    // 后台进程可能继承会话 ID，只在同一会话内用终端 shell PID 消歧。
+    const candidates =
+      matches.length > 1 && typeof terminal === "string" && shellPid !== undefined
+        ? matches.filter((client) => this.terminalProcessIds.get(client) === shellPid)
+        : matches;
+    const socket = candidates.length === 1 ? candidates[0] : undefined;
+    if (matches.length > 1) {
+      this.onTerminalTrace?.(`matches=${matches.length} shellPid=${shellPid} candidates=${candidates.length}`);
+    }
     const workspaceMatches =
       !!socket && !!workspaceFolder && this.workspaceFolders.get(socket) === normalizePath(workspaceFolder);
     const fileInsideWorkspace = !!workspaceFolder && isPathInsideOrEqual(workspaceFolder, filePath);
@@ -143,7 +151,7 @@ export class IdeWebSocketServer {
         ? "workspace_mismatch"
         : "send_failed";
     this.onTerminalSendFailure?.(
-      `reason=${reason} targetType=${typeof terminal} target=${terminal} clients=${clients.length} matches=${matches.length} workspaceMatches=${workspaceMatches} fileInsideWorkspace=${fileInsideWorkspace}`,
+      `reason=${reason} targetType=${typeof terminal} target=${terminal} clients=${clients.length} matches=${matches.length} shellPid=${shellPid} candidates=${candidates.length} workspaceMatches=${workspaceMatches} fileInsideWorkspace=${fileInsideWorkspace}`,
     );
     return false;
   }
@@ -202,6 +210,9 @@ export class IdeWebSocketServer {
       this.workspaceFolders.set(socket, normalizePath(workspaceFolder));
     }
     const ide = this.serverInfo.ide ?? "vscode";
+    this.onTerminalTrace?.(
+      `initialized parentPid=${this.terminalProcessIds.get(socket)} session=${this.terminalSessions.has(socket)} clients=${this.sockets.size}`,
+    );
     const result: InitializeResult = {
       protocolVersion: PROTOCOL_VERSION,
       server: {

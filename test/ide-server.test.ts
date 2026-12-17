@@ -125,6 +125,46 @@ void test("routes attaches only to the selected terminal session", async () => {
   }
 });
 
+void test("disambiguates inherited terminal sessions only by a unique matching shell PID", async () => {
+  const server = new IdeWebSocketServer("token", { name: "Test IDE", ide: "vscode" });
+  const port = await server.start();
+  const clients = await Promise.all([
+    connectClient(port),
+    connectClient(port),
+    connectClient(port),
+    connectClient(port),
+  ]);
+  const received = clients.map(collectMessages);
+  try {
+    clients.forEach((client, index) => {
+      const params = {
+        terminalSessionId: index === 3 ? "other" : "shared",
+        parentProcessId: index === 0 || index === 2 ? 200 : 100,
+        platform: process.platform,
+        workspaceFolder: "/repo",
+      };
+      client.send(JSON.stringify({ jsonrpc: "2.0", id: index, method: "initialize", params }));
+    });
+    await waitFor(() => received.every((messages) => messages.length >= 2));
+    received.forEach((messages) => messages.splice(0));
+
+    const send = (shellPid?: number, folder = "/repo") =>
+      server.sendToTerminalSession("shared", { method: "at_mentioned" }, `${folder}/a.ts`, folder, { shellPid });
+    assert.equal(send(), false);
+    assert.equal(send(999), false);
+    assert.equal(send(200), false);
+    assert.equal(send(100, "/other"), false);
+    assert.equal(send(100), true);
+    await waitFor(() => received[1].length === 1);
+    assert.deepEqual(
+      received.map((messages) => messages.length),
+      [0, 1, 0, 0],
+    );
+  } finally {
+    for (const client of clients) client.close();
+    await server.stop();
+  }
+});
 void test("routes manual Pi by terminal shell PID without sending to other sessions", async () => {
   const server = new IdeWebSocketServer("token", { name: "Test IDE", ide: "vscode" });
   const port = await server.start();

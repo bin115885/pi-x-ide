@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { TERMINAL_SESSION_ENV, type EditorSelectionSnapshot } from "@shared/protocol";
 import { formatRangeMention } from "@shared/format";
 import { errorMessage, logExtensionError, safeRun, safeRunAsync } from "@shared/errors";
-import { registerDiagnosticQuickFixes } from "./diagnostics";
+import { registerDiagnosticQuickFixes, type PiTerminalTarget } from "./diagnostics";
 import {
   createAuthToken,
   createLockFile,
@@ -63,6 +63,7 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
     },
     getActiveSelectionSnapshot,
     (details) => diagnostics.warn(`Terminal send failed: ${details}`),
+    (details) => diagnostics.info(`Terminal ${details}`),
   );
 
   const port = await server.start();
@@ -177,13 +178,13 @@ async function attachPaths(uris: vscode.Uri[]): Promise<void> {
   );
 }
 
-async function selectedPiTarget(): Promise<{ terminal: vscode.Terminal; id: string | number } | undefined> {
+async function selectedPiTarget(): Promise<PiTerminalTarget | undefined> {
   const terminal = vscode.window.activeTerminal;
   if (!terminal) return undefined;
   const sessionId = piTerminalSessions.get(terminal);
-  if (sessionId) return { terminal, id: sessionId };
-  const processId = await terminal.processId;
-  return processId && processId > 1 ? { terminal, id: processId } : undefined;
+  const shellPid = await terminal.processId;
+  if (sessionId) return { terminal, id: sessionId, shellPid };
+  return shellPid && shellPid > 1 ? { terminal, id: shellPid } : undefined;
 }
 
 async function attachSnapshots(snapshots: EditorSelectionSnapshot[]): Promise<void> {
@@ -208,7 +209,7 @@ async function attachSnapshots(snapshots: EditorSelectionSnapshot[]): Promise<vo
         },
         snapshot.filePath,
         snapshot.workspaceFolder,
-        { allowOutsideWorkspace: true },
+        { allowOutsideWorkspace: true, shellPid: target.shellPid },
       )
     ) {
       vscode.window.showWarningMessage(

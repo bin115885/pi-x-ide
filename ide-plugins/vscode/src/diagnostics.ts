@@ -19,10 +19,12 @@ export const SEND_DIAGNOSTIC_TITLE = "Pi: Send diagnostic";
 export const DIAGNOSTIC_CONTEXT_RADIUS = 2;
 export const MAX_SELECTED_TEXT_CHARS = 4_000;
 
+export type PiTerminalTarget = { terminal: vscode.Terminal; id: string | number; shellPid?: number };
+
 export function registerDiagnosticQuickFixes(
   context: vscode.ExtensionContext,
   getServer: () => IdeWebSocketServer | undefined,
-  getTarget: () => Promise<{ terminal: vscode.Terminal; id: string | number } | undefined>,
+  getTarget: () => Promise<PiTerminalTarget | undefined>,
 ): void {
   const provider = new PiDiagnosticCodeActionProvider(getServer);
   context.subscriptions.push(
@@ -93,7 +95,7 @@ class PiDiagnosticCodeActionProvider implements vscode.CodeActionProvider<vscode
 
 async function sendDiagnosticRequest(
   server: IdeWebSocketServer | undefined,
-  targetPromise: Promise<{ terminal: vscode.Terminal; id: string | number } | undefined>,
+  targetPromise: Promise<PiTerminalTarget | undefined>,
   payload: DiagnosticFixRequestedParams,
   title: string,
 ): Promise<void> {
@@ -108,6 +110,7 @@ async function sendDiagnosticRequest(
     { jsonrpc: "2.0", method: "diagnostic_fix_requested", params: payload },
     payload.filePath,
     payload.workspaceFolder,
+    { shellPid: target.shellPid },
   );
 
   if (!sent) {

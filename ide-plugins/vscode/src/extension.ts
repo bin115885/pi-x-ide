@@ -73,7 +73,10 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
 
   registerDiagnosticQuickFixes(context, () => server, selectedPiTarget);
 
+  // Pi 会清理超过 24 小时未更新的连接文件，长期开启的窗口也需要续期。
+  const lockTimer = setInterval(() => void refreshLock().catch(handleRefreshLockError), 60 * 60 * 1000);
   context.subscriptions.push(
+    { dispose: () => clearInterval(lockTimer) },
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       scheduleSelectionBroadcast();
       if (editor) void runVscodeAsync("keep files left of Pi", moveFileGroupLeft);
@@ -109,7 +112,10 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<void
         }),
     ),
     vscode.commands.registerCommand("pi-x-ide.openPiTerminal", () =>
-      runVscode("open Pi terminal", () => openPiTerminal(context)),
+      runVscodeAsync("open Pi terminal", async () => {
+        await refreshLock();
+        openPiTerminal(context);
+      }),
     ),
     { dispose: () => void runVscodeAsync("dispose", cleanup) },
   );
